@@ -1,6 +1,31 @@
-# the destination directory needs to be same level down as the original source directory
-file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/third-party/FFmpeg DESTINATION ${CMAKE_CURRENT_BINARY_DIR}
-        PATTERN "Vulkan-Loader/tests" EXCLUDE)  # vulkan loader test files contain emojis in file names which can fail
+# Refresh version tags before preparing the copies that run the builds.
+if(BUILD_FFMPEG_SVT_AV1)
+    GIT_FETCH_TAGS("third-party/FFmpeg/SVT-AV1")
+endif()
+if(BUILD_FFMPEG_X265)
+    GIT_FETCH_TAGS("third-party/FFmpeg/x265_git")
+endif()
+
+set(FFMPEG_SOURCE_TREE "${CMAKE_CURRENT_SOURCE_DIR}/third-party/FFmpeg")
+set(FFMPEG_BUILD_TREE "${CMAKE_CURRENT_BINARY_DIR}/FFmpeg")
+file(COPY "${FFMPEG_SOURCE_TREE}/" DESTINATION "${FFMPEG_BUILD_TREE}"
+        PATTERN ".git" EXCLUDE
+        PATTERN "Vulkan-Loader/tests" EXCLUDE)  # Loader tests have filenames that can fail to copy.
+
+# A submodule uses a .git file pointing to metadata relative to its source
+# checkout. Each build copy needs its own work tree for patching and version
+# discovery. Share immutable objects with the source checkout.
+file(GLOB FFMPEG_SUBMODULE_GIT_MARKERS "${FFMPEG_SOURCE_TREE}/*/.git")
+foreach(git_marker IN LISTS FFMPEG_SUBMODULE_GIT_MARKERS)
+    get_filename_component(source_repo "${git_marker}" DIRECTORY)
+    get_filename_component(name "${source_repo}" NAME)
+    set(build_repo "${FFMPEG_BUILD_TREE}/${name}")
+    file(REMOVE_RECURSE "${build_repo}/.git")
+    execute_process(COMMAND git clone --quiet --bare --shared "${source_repo}" "${build_repo}/.git"
+            COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(COMMAND git --git-dir "${build_repo}/.git" config core.bare false
+            COMMAND_ERROR_IS_FATAL ANY)
+endforeach()
 
 set(FFMPEG_GENERATED_SRC_PATH ${CMAKE_CURRENT_BINARY_DIR}/FFmpeg/FFmpeg)
 set(AVCODEC_GENERATED_SRC_PATH ${CMAKE_CURRENT_BINARY_DIR}/FFmpeg/libavcodec)
